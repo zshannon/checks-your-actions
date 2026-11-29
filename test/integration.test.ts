@@ -43,6 +43,35 @@ describe('cya integration', () => {
 		expect(second).not.toContain('npm test')
 	})
 
+	test('does not select source checks for docs-only changes with path exclusions', async () => {
+		const cwd = await createRepo()
+		const cli = join(import.meta.dir, '../src/cli.ts')
+		await Bun.write(
+			join(cwd, '.github/workflows/ci.yml'),
+			`name: CI
+on:
+  push:
+    paths:
+      - 'src/**'
+      - '!src/generated/**'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm test
+`
+		)
+		await $`git -C ${cwd} add .`.quiet()
+		await $`git -C ${cwd} -c user.name=cya -c user.email=cya@example.com commit -m filters`.quiet()
+		await Bun.write(join(cwd, 'README.md'), 'docs-only change')
+
+		const result = stripVTControlCharacters(
+			await $`bun run ${cli} --base HEAD --event push`.cwd(cwd).text()
+		)
+		expect(result).toContain('No workflows')
+		expect(result).not.toContain('npm test')
+	})
+
 	test('--help shows usage info', async () => {
 		const result = await $`bun run src/cli.ts --help`.text()
 		expect(result).toContain('cya')

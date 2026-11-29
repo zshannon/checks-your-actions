@@ -14,9 +14,7 @@ function matchesBranch(branch: string, trigger: WorkflowTrigger): boolean {
 		return false
 	}
 	if (trigger.branches) {
-		return trigger.branches.some(pattern =>
-			picomatch.isMatch(branch, pattern, { dot: true })
-		)
+		return matchesPatterns(trigger.branches, branch)
 	}
 	if (trigger.branchesIgnore) {
 		return !trigger.branchesIgnore.some(pattern =>
@@ -32,9 +30,8 @@ function matchesPaths(changedFiles: string[], trigger: WorkflowTrigger): boolean
 		return false
 	}
 	if (trigger.paths) {
-		return changedFiles.some(file =>
-			trigger.paths!.some(pattern => picomatch.isMatch(file, pattern, { dot: true }))
-		)
+		const patterns = trigger.paths
+		return changedFiles.some(file => matchesPatterns(patterns, file))
 	}
 	if (trigger.pathsIgnore) {
 		if (changedFiles.length === 0) {
@@ -95,4 +92,20 @@ export function evaluate(workflows: Workflow[], state: GitState): EvaluationResu
 		event: state.event,
 		matchedWorkflows,
 	}
+}
+
+function matchesPatterns(patterns: string[], value: string): boolean {
+	let included = false
+	for (const pattern of patterns) {
+		const excluded = pattern.startsWith('!')
+		if (
+			picomatch.isMatch(value, excluded ? pattern.slice(1) : pattern, {
+				dot: true,
+				nonegate: true,
+			})
+		) {
+			included = !excluded
+		}
+	}
+	return included
 }

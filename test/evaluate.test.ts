@@ -418,3 +418,133 @@ describe('evaluate', () => {
 		expect(result.matchedWorkflows).toHaveLength(0)
 	})
 })
+
+describe('ordered include filters', () => {
+	for (const { changedFiles, expected, name, patterns } of [
+		{
+			changedFiles: ['docs/README.md'],
+			expected: 0,
+			name: 'does not include unrelated files through a negative pattern',
+			patterns: ['src/**', '!src/generated/**'],
+		},
+		{
+			changedFiles: ['src/generated/file.ts'],
+			expected: 0,
+			name: 'excludes an earlier positive match',
+			patterns: ['src/**', '!src/generated/**'],
+		},
+		{
+			changedFiles: ['src/file.ts'],
+			expected: 1,
+			name: 'retains a real positive match',
+			patterns: ['src/**', '!src/generated/**'],
+		},
+		{
+			changedFiles: ['src/generated/file.ts', 'docs/README.md'],
+			expected: 0,
+			name: 'skips when every file is excluded or unrelated',
+			patterns: ['src/**', '!src/generated/**'],
+		},
+		{
+			changedFiles: ['src/generated/file.ts', 'src/file.ts'],
+			expected: 1,
+			name: 'runs when one file remains included',
+			patterns: ['src/**', '!src/generated/**'],
+		},
+		{
+			changedFiles: ['src/generated/keep.ts'],
+			expected: 1,
+			name: 'allows a later positive pattern to reinclude',
+			patterns: ['src/**', '!src/generated/**', 'src/generated/keep.ts'],
+		},
+		{
+			changedFiles: ['src/generated/keep.ts'],
+			expected: 0,
+			name: 'honors the last matching exclusion',
+			patterns: [
+				'src/**',
+				'!src/generated/**',
+				'src/generated/keep.ts',
+				'!src/generated/keep.ts',
+			],
+		},
+		{
+			changedFiles: ['src/file.ts'],
+			expected: 1,
+			name: 'ignores exclusions that do not match the file',
+			patterns: ['src/**', '!docs/**'],
+		},
+		{
+			changedFiles: ['!important/file.ts'],
+			expected: 1,
+			name: 'preserves an escaped literal exclamation mark',
+			patterns: ['\\!important/**'],
+		},
+	]) {
+		test(`paths ${name}`, () => {
+			const workflow: Workflow = {
+				...basicWorkflow,
+				on: { pullRequest: { paths: patterns } },
+			}
+			const state: GitState = {
+				baseBranch: 'main',
+				branch: 'feature-x',
+				changedFiles,
+				event: 'pull_request',
+			}
+			expect(evaluate([workflow], state).matchedWorkflows).toHaveLength(expected)
+		})
+	}
+
+	for (const { baseBranch, branch, event, expected, name, patterns } of [
+		{
+			baseBranch: 'main',
+			branch: 'feature-x',
+			event: 'push' as const,
+			expected: 0,
+			name: 'does not include unrelated branches through a negative pattern',
+			patterns: ['main', 'releases/**', '!releases/**-alpha'],
+		},
+		{
+			baseBranch: 'main',
+			branch: 'releases/10-alpha',
+			event: 'push' as const,
+			expected: 0,
+			name: 'excludes an earlier positive branch match',
+			patterns: ['releases/**', '!releases/**-alpha'],
+		},
+		{
+			baseBranch: 'main',
+			branch: 'releases/10',
+			event: 'push' as const,
+			expected: 1,
+			name: 'retains an included release branch',
+			patterns: ['releases/**', '!releases/**-alpha'],
+		},
+		{
+			baseBranch: 'main',
+			branch: 'releases/approved-alpha',
+			event: 'push' as const,
+			expected: 1,
+			name: 'allows branch re-inclusion',
+			patterns: ['releases/**', '!releases/**-alpha', 'releases/approved-alpha'],
+		},
+		{
+			baseBranch: 'releases/10-alpha',
+			branch: 'feature-x',
+			event: 'pull_request' as const,
+			expected: 0,
+			name: 'applies ordered branch filters to the PR base',
+			patterns: ['releases/**', '!releases/**-alpha'],
+		},
+	]) {
+		test(`branches ${name}`, () => {
+			const workflow: Workflow = {
+				...basicWorkflow,
+				on: { pullRequest: { branches: patterns }, push: { branches: patterns } },
+			}
+			const state: GitState = { baseBranch, branch, changedFiles: ['src/file.ts'], event }
+			expect(evaluate([workflow], state).matchedWorkflows).toHaveLength(expected)
+		})
+	}
+})
